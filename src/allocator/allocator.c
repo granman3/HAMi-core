@@ -2358,6 +2358,8 @@ void module_release_unloaded(CUmodule handle) {
         return;
     }
     module_alloc_entry_t *victim = NULL;
+    /* An unlinked entry must reach its refund in lock_shrreg. */
+    no_cancel_enter();
     lock_module_list();
     module_alloc_entry_t **pp = &module_alloc_list;
     while (*pp != NULL) {
@@ -2374,6 +2376,7 @@ void module_release_unloaded(CUmodule handle) {
         release_module_memory(victim->dev, victim->size);
         free(victim);
     }
+    no_cancel_leave();
 }
 
 void module_context_destroyed(CUcontext ctx, cuuint64_t id) {
@@ -2381,6 +2384,7 @@ void module_context_destroyed(CUcontext ctx, cuuint64_t id) {
         return;
     }
     module_alloc_entry_t *detached = NULL;
+    no_cancel_enter();
     lock_module_list();
     module_alloc_entry_t **pp = &module_alloc_list;
     while (*pp != NULL) {
@@ -2401,6 +2405,7 @@ void module_context_destroyed(CUcontext ctx, cuuint64_t id) {
         free(detached);
         detached = next;
     }
+    no_cancel_leave();
 }
 
 void module_primary_context(CUdevice dev, CUcontext ctx) {
