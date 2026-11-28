@@ -1,4 +1,5 @@
 #include <dirent.h>
+#include <pthread.h>
 #include <time.h>
 
 #include "allocator/allocator.h"
@@ -554,11 +555,17 @@ CUresult cuMemCreate ( CUmemGenericAllocationHandle* handle, size_t size, const 
     if (do_oom_check && cuCtxGetDevice(&dev) != CUDA_SUCCESS) {
         dev = prop->location.id;
     }
+    int cancel_state = PTHREAD_CANCEL_ENABLE;
     if (do_oom_check) {
         memory_op_enter();
+        /* reserve_device_memory() can wait on the shared-region semaphore, and the
+         * charge must match the driver allocation, so defer cancellation until the
+         * bookkeeping and gate release are done. */
+        pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cancel_state);
     }
     if (do_oom_check && reserve_device_memory(dev, size) != 0) {
         memory_op_leave();
+        pthread_setcancelstate(cancel_state, NULL);
         return CUDA_ERROR_OUT_OF_MEMORY;
     }
     CUresult res = CUDA_OVERRIDE_CALL(cuda_library_entry,
@@ -569,18 +576,21 @@ CUresult cuMemCreate ( CUmemGenericAllocationHandle* handle, size_t size, const 
                 CUDA_OVERRIDE_CALL(cuda_library_entry, cuMemRelease, *handle);
                 release_device_memory(dev, size);
                 memory_op_leave();
+                pthread_setcancelstate(cancel_state, NULL);
                 return CUDA_ERROR_OUT_OF_MEMORY;
             }
             if (vmm_handle_created(*handle) != 0) {
                 remove_chunk_only(*handle);
                 CUDA_OVERRIDE_CALL(cuda_library_entry, cuMemRelease, *handle);
                 memory_op_leave();
+                pthread_setcancelstate(cancel_state, NULL);
                 return CUDA_ERROR_OUT_OF_MEMORY;
             }
         } else {
             release_device_memory(dev, size);
         }
         memory_op_leave();
+        pthread_setcancelstate(cancel_state, NULL);
     }
     return res;
 }
