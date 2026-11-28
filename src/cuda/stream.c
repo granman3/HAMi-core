@@ -1,3 +1,5 @@
+#include <pthread.h>
+
 #include "include/libcuda_hook.h"
 #include "allocator/allocator.h"
 
@@ -19,9 +21,14 @@ CUresult cuStreamSynchronize(CUstream hstream) {
     uint64_t submitted = graph_sync_begin();
     CUresult res = CUDA_OVERRIDE_CALL(cuda_library_entry, cuStreamSynchronize, hstream);
     if (res == CUDA_SUCCESS) {
+        int cancel_state;
         memory_op_enter();
+        /* The refund can wait on the shared-region semaphore while holding
+         * graph_mutex; defer cancellation until the bookkeeping and gate are done. */
+        pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cancel_state);
         graph_synchronized(NULL, hstream, 0, submitted);
         memory_op_leave();
+        pthread_setcancelstate(cancel_state, NULL);
     }
     return res;
 }

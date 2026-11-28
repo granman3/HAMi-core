@@ -391,9 +391,14 @@ CUresult cuCtxSynchronize(void) {
     CUcontext ctx;
     if (res == CUDA_SUCCESS &&
         CUDA_OVERRIDE_CALL(cuda_library_entry, cuCtxGetCurrent, &ctx) == CUDA_SUCCESS) {
+        int cancel_state;
         memory_op_enter();
+        /* Same as cuStreamSynchronize: keep the refund and gate release atomic
+         * with respect to cancellation. */
+        pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cancel_state);
         graph_synchronized(ctx, NULL, 1, submitted);
         memory_op_leave();
+        pthread_setcancelstate(cancel_state, NULL);
     }
     return res;
 }
